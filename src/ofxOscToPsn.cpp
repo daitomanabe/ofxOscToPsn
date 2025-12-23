@@ -4,10 +4,17 @@
 #include <chrono>
 #include <cstring>
 
-// PSN chunk IDs (v2.x)
+// PSN chunk IDs (v2.x) - DATA
 static constexpr uint16_t PSN_ROOT_DATA = 0x6755;
 static constexpr uint16_t PSN_DATA_HEADER = 0x0000;
 static constexpr uint16_t PSN_TRACKER_LIST = 0x0001;
+
+// PSN chunk IDs (v2.x) - INFO (Tentative)
+static constexpr uint16_t PSN_ROOT_INFO = 0x6756;
+static constexpr uint16_t PSN_INFO_HEADER = 0x0000;
+static constexpr uint16_t PSN_INFO_SYSTEM_NAME = 0x0002;
+// Re-using PSN_TRACKER_LIST = 0x0001 from DATA (it's a list)
+static constexpr uint16_t PSN_INFO_TRACKER_NAME = 0x0001; // Sub-chunk of Tracker
 
 // Tracker child chunk IDs
 static constexpr uint16_t PSN_TRACKER_POS = 0x0000;
@@ -78,6 +85,13 @@ void ofxOscToPsn::update() {
 		sendNow(settings.sendAllKnownTrackers);
 	}
 
+	// Send PSN_INFO at 1Hz
+	uint64_t now = ofGetElapsedTimeMillis();
+	if (now - lastInfoSendMillis > 1000) {
+		sendInfoNow();
+		lastInfoSendMillis = now;
+	}
+
 	pruneStaleTrackers();
 }
 
@@ -101,6 +115,16 @@ bool ofxOscToPsn::sendNow(bool allTrackers) {
 	// However, buildPsnDataPacket returns vector by value in header definition.
 	// For now we keep the signature as is.
 	auto pkt = buildPsnDataPacket(toSend);
+	if (pkt.empty()) return false;
+
+	const int sent = udp.Send(reinterpret_cast<const char *>(pkt.data()), (int)pkt.size());
+	return sent == (int)pkt.size();
+}
+
+bool ofxOscToPsn::sendInfoNow() {
+	if (!udpReady) return false;
+
+	auto pkt = buildPsnInfoPacket();
 	if (pkt.empty()) return false;
 
 	const int sent = udp.Send(reinterpret_cast<const char *>(pkt.data()), (int)pkt.size());
@@ -187,6 +211,10 @@ void ofxOscToPsn::handleOscMessage(const ofxOscMessage & m) {
 	Tracker & t = trackers[id];
 	t.pos = glm::vec3(v[0], v[1], v[2]);
 	t.lastUpdateMillis = ofGetElapsedTimeMillis();
+	// Default name if empty
+	if (t.name.empty()) {
+		t.name = "Tracker " + ofToString(id);
+	}
 
 	if (v.size() >= 6) {
 		t.hasOri = true;
@@ -233,9 +261,21 @@ void ofxOscToPsn::pruneStaleTrackers() {
 	}
 }
 
-void ofxOscToPsn::appendBytes(std::vector<uint8_t> & b, const void * data, size_t len) {
-	const uint8_t * p = reinterpret_cast<const uint8_t *>(data);
-	b.insert(b.end(), p, p + len);
+void ofxOscToPsn::appendChunkLeafRaw(std::vector<uint8_t> & out, uint16_t id, const void * data, size_t len) {
+	size_t hdrIdx = writeChunkHeaderPlaceholder(out, id, false);
+	size_t dataStart = out.size();
+	appendBytes(out, data, len);
+	updateChunkHeader(out, hdrIdx, id, dataStart, false);
+}
+
+void ofxOscToPsn::appendChunkString(std::vector<uint8_t> & out, uint16_t id, const std::string & s) {
+	size_t hdrIdx = writeChunkHeaderPlaceholder(out, id, false);
+	size_t dataStart = out.size();
+	// PSN strings: typically null-terminated or just bytes.
+	// Spec usually says "Pascal style" or C-string.
+	// Based on common implementations, we just write bytes.
+	appendBytes(out, s.data(), s.size());
+	updateChunkHeader(out, hdrIdx, id, dataStart, false);
 }
 
 void ofxOscToPsn::writeU32LE(std::vector<uint8_t> & b, uint32_t v) {
@@ -343,4 +383,69 @@ std::vector<uint8_t> ofxOscToPsn::buildPsnDataPacket(const std::unordered_map<in
 	updateChunkHeader(packetBuffer, rootHdrIdx, PSN_ROOT_DATA, rootDataStart, true);
 
 	return packetBuffer;
+}
+
+std::vector<uint8_t> ofxOscToPsn::buildPsnInfoPacket() {
+	packetBuffer.clear();
+	packetBuffer.reserve(512);
+
+	// ROOT INFO CHUNK
+	size_t rootHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_ROOT_INFO, true);
+	size_t rootDataStart = packetBuffer.size();
+
+	// 1. INFO HEADER CHUNK
+	{
+		size_t hdrHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_INFO_HEADER, false);
+		size_t hdrDataStart = packetBuffer.size();
+
+		const uint64_t ts = monotonicMicros();
+		writeU64LE(packetBuffer, ts);
+		packetBuffer.push_back(settings.versionHigh);
+		packetBuffer.push_back(settings.versionLow);
+		packetBuffer.push_back(frameId);
+		packetBuffer.push_back(1); // packet count (info usually 1)
+
+		updateChunkHeader(packetBuffer, hdrHdrIdx, PSN_INFO_HEADER, hdrDataStart, false);
+	}
+
+	// 2. SYSTEM NAME CHUNK
+	if (!settings.systemName.empty()) {
+		appendChunkString(packetBuffer, PSN_INFO_SYSTEM_NAME, settings.systemName);
+	}
+
+	// 3. TRACKER LIST CHUNK
+	if (!trackers.empty()) {
+		size_t listHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_TRACKER_LIST, true);
+		size_t listDataStart = packetBuffer.size();
+
+		for (const auto & kv : trackers) {
+			const int trackerId = kv.first;
+			const Tracker & t = kv.second;
+
+			// TRACKER CHUNK
+			size_t trkHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, (uint16_t)(trackerId & 0xFFFF), true);
+			size_t trkDataStart = packetBuffer.size();
+
+			// TRACKER NAME CHUNK
+			if (!t.name.empty()) {
+				appendChunkString(packetBuffer, PSN_INFO_TRACKER_NAME, t.name);
+			}
+
+			// Close TRACKER CHUNK
+			updateChunkHeader(packetBuffer, trkHdrIdx, (uint16_t)(trackerId & 0xFFFF), trkDataStart, true);
+		}
+
+		// Close TRACKER LIST CHUNK
+		updateChunkHeader(packetBuffer, listHdrIdx, PSN_TRACKER_LIST, listDataStart, true);
+	}
+
+	// Close ROOT INFO CHUNK
+	updateChunkHeader(packetBuffer, rootHdrIdx, PSN_ROOT_INFO, rootDataStart, true);
+
+	return packetBuffer;
+}
+
+void ofxOscToPsn::appendBytes(std::vector<uint8_t> & b, const void * data, size_t len) {
+	const uint8_t * p = reinterpret_cast<const uint8_t *>(data);
+	b.insert(b.end(), p, p + len);
 }

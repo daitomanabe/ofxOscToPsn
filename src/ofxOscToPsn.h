@@ -29,6 +29,7 @@ public:
 		glm::vec3 pos { 0, 0, 0 };
 		bool hasOri = false;
 		glm::vec3 ori { 0, 0, 0 };
+		std::string name;
 		uint64_t lastUpdateMillis = 0;
 	};
 
@@ -37,6 +38,7 @@ public:
 
 		std::string psnHost = "236.10.10.10"; // multicast default
 		int psnPort = 56565;
+		std::string systemName = "ofxOscToPsn";
 
 		// If true, send all known trackers whenever any OSC update arrives.
 		// If false, send only the tracker that was updated.
@@ -68,6 +70,7 @@ public:
 
 	// Manually send a packet for current tracker state (useful for timed sending).
 	bool sendNow(bool allTrackers);
+	bool sendInfoNow();
 
 	void drawDebug(float x, float y, float w = 520, float h = 240) const;
 
@@ -80,6 +83,7 @@ private:
 	std::unordered_map<int, Tracker> trackers;
 
 	uint8_t frameId = 0;
+	uint64_t lastInfoSendMillis = 0;
 
 	static bool parseTrackerId(const std::string & address, int & outTrackerId);
 	static bool extractFloats(const ofxOscMessage & m, std::vector<float> & out);
@@ -96,9 +100,12 @@ private:
 
 	static void appendChunkLeaf(std::vector<uint8_t> & out, uint16_t id, const std::vector<uint8_t> & data);
 	static void appendChunkLeafRaw(std::vector<uint8_t> & out, uint16_t id, const void * data, size_t len);
+	static void appendChunkString(std::vector<uint8_t> & out, uint16_t id, const std::string & s);
 	static void appendChunkParent(std::vector<uint8_t> & out, uint16_t id, const std::vector<uint8_t> & children);
 
+	std::vector<uint8_t> buildPsnInfoPacket();
 	std::vector<uint8_t> buildPsnDataPacket(const std::unordered_map<int, Tracker> & toSend);
+
 	static uint64_t monotonicMicros();
 
 	std::vector<uint8_t> packetBuffer;
