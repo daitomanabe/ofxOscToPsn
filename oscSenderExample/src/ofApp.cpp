@@ -16,8 +16,8 @@ void ofApp::setup() {
 void ofApp::update() {
 	time = ofGetElapsedTimef();
 
-	// Simulate 5 trackers moving in circles
-	for (int i = 0; i < 5; i++) {
+	// Simulate 8 trackers moving in circles
+	for (int i = 0; i < 8; i++) {
 		float angle = time * (1.0f + i * 0.2f);
 		float radius = 5.0f + i * 2.0f;
 
@@ -46,14 +46,14 @@ void ofApp::update() {
 void ofApp::draw() {
 	ofSetColor(255);
 	ofDrawBitmapString("Sending OSC to 127.0.0.1:9000", 20, 30);
-	ofDrawBitmapString("Simulating 5 trackers...", 20, 50);
+	ofDrawBitmapString("Simulating 8 trackers...", 20, 50);
 
 	// Visualizing the trackers locally
 	ofPushMatrix();
 	ofTranslate(ofGetWidth() / 2, ofGetHeight() / 2);
 	ofScale(20, 20); // Scale up for visibility
 
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 8; i++) {
 		float angle = time * (1.0f + i * 0.2f);
 		float radius = 5.0f + i * 2.0f;
 		float x = cos(angle) * radius;
