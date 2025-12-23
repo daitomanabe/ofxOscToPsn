@@ -144,9 +144,11 @@ void ofxOscToPsn::drawDebug(float x, float y, float w, float h) const {
 	s += "Trackers: " + ofToString((int)trackers.size()) + "\n";
 	s += "sendAllKnownTrackers: " + std::string(settings.sendAllKnownTrackers ? "true" : "false") + "\n";
 
+	// Limit number of trackers shown in debug info
+	static constexpr int MAX_DEBUG_TRACKERS = 8;
 	int shown = 0;
 	for (const auto & kv : trackers) {
-		if (shown >= 6) break;
+		if (shown >= MAX_DEBUG_TRACKERS) break;
 		const auto & t = kv.second;
 		s += "  [" + ofToString(kv.first) + "] pos=(" + ofToString(t.pos.x, 3) + "," + ofToString(t.pos.y, 3) + "," + ofToString(t.pos.z, 3) + ")";
 		if (t.hasOri) {
