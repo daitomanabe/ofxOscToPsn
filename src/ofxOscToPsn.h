@@ -49,8 +49,9 @@ public:
 		int pruneAfterMillis = 2000;
 
 		// PSN protocol version bytes in PSN_DATA header.
+		// Based on psn-cpp: HIGH_VERSION = 2, LOW_VERSION = 0
 		uint8_t versionHigh = 2;
-		uint8_t versionLow = 2;
+		uint8_t versionLow = 0;
 
 		bool logOsc = false;
 

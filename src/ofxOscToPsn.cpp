@@ -4,21 +4,27 @@
 #include <chrono>
 #include <cstring>
 
-// PSN chunk IDs (v2.x) - DATA
-static constexpr uint16_t PSN_ROOT_DATA = 0x6755;
-static constexpr uint16_t PSN_DATA_HEADER = 0x0000;
-static constexpr uint16_t PSN_TRACKER_LIST = 0x0001;
+// PSN chunk IDs (v2.x) - Based on psn-cpp reference implementation
+// See: https://github.com/daitomanabe/psn-cpp
 
-// PSN chunk IDs (v2.x) - INFO (Tentative)
-static constexpr uint16_t PSN_ROOT_INFO = 0x6756;
-static constexpr uint16_t PSN_INFO_HEADER = 0x0000;
-static constexpr uint16_t PSN_INFO_SYSTEM_NAME = 0x0002;
-// Re-using PSN_TRACKER_LIST = 0x0001 from DATA (it's a list)
-static constexpr uint16_t PSN_INFO_TRACKER_NAME = 0x0001; // Sub-chunk of Tracker
+// DATA packet (0x6755)
+static constexpr uint16_t PSN_DATA_PACKET = 0x6755;
+static constexpr uint16_t PSN_DATA_PACKET_HEADER = 0x0000;
+static constexpr uint16_t PSN_DATA_TRACKER_LIST = 0x0001;
+static constexpr uint16_t PSN_DATA_TRACKER_POS = 0x0000;
+static constexpr uint16_t PSN_DATA_TRACKER_SPEED = 0x0001;
+static constexpr uint16_t PSN_DATA_TRACKER_ORI = 0x0002;
+static constexpr uint16_t PSN_DATA_TRACKER_STATUS = 0x0003;
+static constexpr uint16_t PSN_DATA_TRACKER_ACCEL = 0x0004;
+static constexpr uint16_t PSN_DATA_TRACKER_TRGTPOS = 0x0005;
+static constexpr uint16_t PSN_DATA_TRACKER_TIMESTAMP = 0x0006;
 
-// Tracker child chunk IDs
-static constexpr uint16_t PSN_TRACKER_POS = 0x0000;
-static constexpr uint16_t PSN_TRACKER_ORI = 0x0002;
+// INFO packet (0x6756)
+static constexpr uint16_t PSN_INFO_PACKET = 0x6756;
+static constexpr uint16_t PSN_INFO_PACKET_HEADER = 0x0000;
+static constexpr uint16_t PSN_INFO_SYSTEM_NAME = 0x0001;
+static constexpr uint16_t PSN_INFO_TRACKER_LIST = 0x0002;
+static constexpr uint16_t PSN_INFO_TRACKER_NAME = 0x0000;
 
 // Helper to reserve space for a chunk header and return the index where it starts.
 // We write a placeholder 0 value for now.
@@ -318,13 +324,13 @@ std::vector<uint8_t> ofxOscToPsn::buildPsnDataPacket(const std::unordered_map<in
 	// Adjust this based on expected tracker count to further minimize reallocs
 	packetBuffer.reserve(128 + toSend.size() * 64);
 
-	// ROOT CHUNK
-	size_t rootHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_ROOT_DATA, true);
+	// ROOT CHUNK (PSN_DATA_PACKET)
+	size_t rootHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_DATA_PACKET, true);
 	size_t rootDataStart = packetBuffer.size();
 
 	// 1. DATA HEADER CHUNK
 	{
-		size_t hdrHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_DATA_HEADER, false);
+		size_t hdrHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_DATA_PACKET_HEADER, false);
 		size_t hdrDataStart = packetBuffer.size();
 
 		// Payload
@@ -337,12 +343,12 @@ std::vector<uint8_t> ofxOscToPsn::buildPsnDataPacket(const std::unordered_map<in
 		packetBuffer.push_back(frameId);
 		packetBuffer.push_back(1); // frame_packet_count
 
-		updateChunkHeader(packetBuffer, hdrHdrIdx, PSN_DATA_HEADER, hdrDataStart, false);
+		updateChunkHeader(packetBuffer, hdrHdrIdx, PSN_DATA_PACKET_HEADER, hdrDataStart, false);
 	}
 
 	// 2. TRACKER LIST CHUNK
 	{
-		size_t listHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_TRACKER_LIST, true);
+		size_t listHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_DATA_TRACKER_LIST, true);
 		size_t listDataStart = packetBuffer.size();
 
 		for (const auto & kv : toSend) {
@@ -355,22 +361,22 @@ std::vector<uint8_t> ofxOscToPsn::buildPsnDataPacket(const std::unordered_map<in
 
 			// POS CHUNK
 			{
-				size_t posHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_TRACKER_POS, false);
+				size_t posHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_DATA_TRACKER_POS, false);
 				size_t posDataStart = packetBuffer.size();
 				writeF32LE(packetBuffer, t.pos.x);
 				writeF32LE(packetBuffer, t.pos.y);
 				writeF32LE(packetBuffer, t.pos.z);
-				updateChunkHeader(packetBuffer, posHdrIdx, PSN_TRACKER_POS, posDataStart, false);
+				updateChunkHeader(packetBuffer, posHdrIdx, PSN_DATA_TRACKER_POS, posDataStart, false);
 			}
 
 			// ORI CHUNK (Optional)
 			if (t.hasOri) {
-				size_t oriHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_TRACKER_ORI, false);
+				size_t oriHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_DATA_TRACKER_ORI, false);
 				size_t oriDataStart = packetBuffer.size();
 				writeF32LE(packetBuffer, t.ori.x);
 				writeF32LE(packetBuffer, t.ori.y);
 				writeF32LE(packetBuffer, t.ori.z);
-				updateChunkHeader(packetBuffer, oriHdrIdx, PSN_TRACKER_ORI, oriDataStart, false);
+				updateChunkHeader(packetBuffer, oriHdrIdx, PSN_DATA_TRACKER_ORI, oriDataStart, false);
 			}
 
 			// Close TRACKER CHUNK
@@ -378,11 +384,11 @@ std::vector<uint8_t> ofxOscToPsn::buildPsnDataPacket(const std::unordered_map<in
 		}
 
 		// Close TRACKER LIST CHUNK
-		updateChunkHeader(packetBuffer, listHdrIdx, PSN_TRACKER_LIST, listDataStart, true);
+		updateChunkHeader(packetBuffer, listHdrIdx, PSN_DATA_TRACKER_LIST, listDataStart, true);
 	}
 
 	// Close ROOT CHUNK
-	updateChunkHeader(packetBuffer, rootHdrIdx, PSN_ROOT_DATA, rootDataStart, true);
+	updateChunkHeader(packetBuffer, rootHdrIdx, PSN_DATA_PACKET, rootDataStart, true);
 
 	return packetBuffer;
 }
@@ -391,13 +397,13 @@ std::vector<uint8_t> ofxOscToPsn::buildPsnInfoPacket() {
 	packetBuffer.clear();
 	packetBuffer.reserve(512);
 
-	// ROOT INFO CHUNK
-	size_t rootHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_ROOT_INFO, true);
+	// ROOT INFO CHUNK (PSN_INFO_PACKET)
+	size_t rootHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_INFO_PACKET, true);
 	size_t rootDataStart = packetBuffer.size();
 
 	// 1. INFO HEADER CHUNK
 	{
-		size_t hdrHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_INFO_HEADER, false);
+		size_t hdrHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_INFO_PACKET_HEADER, false);
 		size_t hdrDataStart = packetBuffer.size();
 
 		const uint64_t ts = monotonicMicros();
@@ -407,28 +413,28 @@ std::vector<uint8_t> ofxOscToPsn::buildPsnInfoPacket() {
 		packetBuffer.push_back(frameId);
 		packetBuffer.push_back(1); // packet count (info usually 1)
 
-		updateChunkHeader(packetBuffer, hdrHdrIdx, PSN_INFO_HEADER, hdrDataStart, false);
+		updateChunkHeader(packetBuffer, hdrHdrIdx, PSN_INFO_PACKET_HEADER, hdrDataStart, false);
 	}
 
-	// 2. SYSTEM NAME CHUNK
+	// 2. SYSTEM NAME CHUNK (0x0001)
 	if (!settings.systemName.empty()) {
 		appendChunkString(packetBuffer, PSN_INFO_SYSTEM_NAME, settings.systemName);
 	}
 
-	// 3. TRACKER LIST CHUNK
+	// 3. TRACKER LIST CHUNK (0x0002 for INFO packet)
 	if (!trackers.empty()) {
-		size_t listHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_TRACKER_LIST, true);
+		size_t listHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, PSN_INFO_TRACKER_LIST, true);
 		size_t listDataStart = packetBuffer.size();
 
 		for (const auto & kv : trackers) {
 			const int trackerId = kv.first;
 			const Tracker & t = kv.second;
 
-			// TRACKER CHUNK
+			// TRACKER CHUNK (tracker ID as chunk ID)
 			size_t trkHdrIdx = writeChunkHeaderPlaceholder(packetBuffer, (uint16_t)(trackerId & 0xFFFF), true);
 			size_t trkDataStart = packetBuffer.size();
 
-			// TRACKER NAME CHUNK
+			// TRACKER NAME CHUNK (0x0000)
 			if (!t.name.empty()) {
 				appendChunkString(packetBuffer, PSN_INFO_TRACKER_NAME, t.name);
 			}
@@ -438,11 +444,11 @@ std::vector<uint8_t> ofxOscToPsn::buildPsnInfoPacket() {
 		}
 
 		// Close TRACKER LIST CHUNK
-		updateChunkHeader(packetBuffer, listHdrIdx, PSN_TRACKER_LIST, listDataStart, true);
+		updateChunkHeader(packetBuffer, listHdrIdx, PSN_INFO_TRACKER_LIST, listDataStart, true);
 	}
 
 	// Close ROOT INFO CHUNK
-	updateChunkHeader(packetBuffer, rootHdrIdx, PSN_ROOT_INFO, rootDataStart, true);
+	updateChunkHeader(packetBuffer, rootHdrIdx, PSN_INFO_PACKET, rootDataStart, true);
 
 	return packetBuffer;
 }
